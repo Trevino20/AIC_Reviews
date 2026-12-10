@@ -270,10 +270,6 @@ export function CustomerReviewPage() {
             {business.business_name}
           </h1>
 
-          {business.description && (
-            <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600">{business.description}</p>
-          )}
-
           <div className="mt-5 rounded-2xl bg-indigo-50/60 p-4 text-sm leading-relaxed text-slate-700">
             {business.welcome_message ||
               `Thank you for visiting ${business.business_name}! Choose one of the ready-to-use review suggestions below, copy it, and post it on Google.`}
