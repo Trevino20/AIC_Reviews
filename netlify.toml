@@ -1,0 +1,30 @@
+[build]
+  command = "npm --prefix client install --no-audit --no-fund && npm --prefix server install --no-audit --no-fund && npm --prefix client run build"
+  publish = "client/dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["server/src/db/migrations/**"]
+
+# Route API and QR/NFC short redirect calls to the Express serverless function
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/go/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# SPA fallback so React Router routes (/taj-restaurant, /login, /admin, /business) never 404
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

@@ -44,7 +44,10 @@ interface BusinessRow {
   updated_at: string;
 }
 
-const uploadsDir = path.resolve(process.cwd(), 'uploads');
+const isServerless = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
+);
+const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(process.cwd(), 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
 
 const upload = multer({

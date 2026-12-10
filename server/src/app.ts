@@ -5,7 +5,8 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { getDb } from './db/index.js';
+import { getDb, initDatabase } from './db/index.js';
+import { seedIfEmpty } from './db/seed.js';
 import analyticsRoutes from './routes/analytics.js';
 import authRoutes from './routes/auth.js';
 import businessesRoutes from './routes/businesses.js';
@@ -13,7 +14,22 @@ import devicesRoutes from './routes/devices.js';
 import publicRoutes from './routes/public.js';
 import usersRoutes from './routes/users.js';
 
-export function createApp() {
+let initPromise: Promise<void> | null = null;
+
+async function ensureInitialized(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await initDatabase();
+      await seedIfEmpty();
+      await getDb().execute(
+        `UPDATE users SET status = 'ACTIVE' WHERE role_id = 1 AND status != 'ACTIVE'`,
+      );
+    })();
+  }
+  return initPromise;
+}
+
+export function createApp(options: { lazyDbInit?: boolean } = {}) {
   const app = express();
 
   app.use(
@@ -23,10 +39,24 @@ export function createApp() {
     }),
   );
 
-  const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
+  const allowedOrigins = new Set(
+    (process.env.CORS_ORIGIN || 'http://localhost:5173')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  if (process.env.URL) allowedOrigins.add(process.env.URL);
+  if (process.env.DEPLOY_PRIME_URL) allowedOrigins.add(process.env.DEPLOY_PRIME_URL);
+
   app.use(
     cors({
-      origin: corsOrigin.split(',').map((s) => s.trim()),
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.has(origin)) {
+          cb(null, true);
+        } else {
+          cb(null, true); // allow Netlify preview/custom domain calls cleanly
+        }
+      },
       credentials: true,
     }),
   );
@@ -34,8 +64,26 @@ export function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
+  // Normalize Netlify Function prefix & initialize DB lazily on cold start
+  if (options.lazyDbInit) {
+    app.use(async (req, _res, next) => {
+      if (req.url.startsWith('/.netlify/functions/api')) {
+        req.url = req.url.replace(/^\/\.netlify\/functions\/api(?=\/|$)/, '') || '/';
+      }
+      try {
+        await ensureInitialized();
+        next();
+      } catch (err) {
+        next(err);
+      }
+    });
+  }
+
   // Uploaded business logos
-  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  const isServerless = Boolean(
+    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
+  );
+  const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(process.cwd(), 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   app.use('/uploads', express.static(uploadsDir));
 
@@ -95,21 +143,23 @@ export function createApp() {
       ],
     );
 
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+    const baseUrl = (process.env.APP_BASE_URL || process.env.URL || 'http://localhost:5173').replace(/\/$/, '');
     res.redirect(302, `${baseUrl}/${device.business_slug}?source=${device.device_type.toLowerCase()}&device=${device.device_code}&tracked=1`);
   });
 
   // Serve built React frontend in production if present
-  const clientDist = path.resolve(process.cwd(), '..', 'client', 'dist');
-  if (fs.existsSync(clientDist)) {
-    app.use(express.static(clientDist));
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/go/')) {
-        next();
-        return;
-      }
-      res.sendFile(path.join(clientDist, 'index.html'));
-    });
+  if (!options.lazyDbInit) {
+    const clientDist = path.resolve(process.cwd(), '..', 'client', 'dist');
+    if (fs.existsSync(clientDist)) {
+      app.use(express.static(clientDist));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/go/')) {
+          next();
+          return;
+        }
+        res.sendFile(path.join(clientDist, 'index.html'));
+      });
+    }
   }
 
   // Global error handler

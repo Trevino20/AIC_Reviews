@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import pg from 'pg';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __filenameResolved = typeof import.meta?.url === 'string' ? fileURLToPath(import.meta.url) : process.cwd();
+const __dirname = path.dirname(__filenameResolved);
 
 export type QueryParam = string | number | boolean | null;
 
@@ -209,13 +210,13 @@ function convertParamsForSqlite(sql: string, params: QueryParam[]): { sql: strin
 
 class SqliteClient implements DBClient {
   engine: 'sqlite' = 'sqlite';
-  private db: DatabaseSync;
+  private db: DatabaseSyncType;
 
-  constructor(dbPath: string) {
+  constructor(DatabaseSyncCtor: typeof DatabaseSyncType, dbPath: string) {
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
-    this.db = new DatabaseSync(dbPath);
+    this.db = new DatabaseSyncCtor(dbPath);
     this.db.exec(SQLITE_SCHEMA);
     // Safe migration for existing SQLite databases created before api_id column existed
     const cols = this.db.prepare(`PRAGMA table_info(ai_configurations)`).all() as Array<{ name: string }>;
@@ -265,7 +266,23 @@ class PostgresClient implements DBClient {
   }
 
   async init(): Promise<void> {
-    const migrationSql = fs.readFileSync(path.join(__dirname, 'migrations', '001_init.sql'), 'utf8');
+    const check = await this.pool.query<{ reg: string | null }>(
+      `SELECT to_regclass('public.businesses')::text as reg`,
+    );
+    if (check.rows[0]?.reg) {
+      return;
+    }
+
+    const candidates = [
+      path.join(__dirname, 'migrations', '001_init.sql'),
+      path.resolve(process.cwd(), 'server', 'src', 'db', 'migrations', '001_init.sql'),
+      path.resolve(process.cwd(), 'src', 'db', 'migrations', '001_init.sql'),
+    ];
+    const sqlPath = candidates.find((p) => fs.existsSync(p));
+    if (!sqlPath) {
+      throw new Error('Could not locate PostgreSQL migration 001_init.sql');
+    }
+    const migrationSql = fs.readFileSync(sqlPath, 'utf8');
     await this.pool.query(migrationSql);
   }
 
@@ -307,7 +324,8 @@ export async function initDatabase(overrideUrl?: string): Promise<DBClient> {
 
   const sqlitePath = dbUrl.startsWith('sqlite:') ? dbUrl.slice('sqlite:'.length) : dbUrl;
   const resolvedPath = sqlitePath === ':memory:' ? ':memory:' : path.resolve(process.cwd(), sqlitePath);
-  const client = new SqliteClient(resolvedPath);
+  const { DatabaseSync } = await import('node:sqlite');
+  const client = new SqliteClient(DatabaseSync, resolvedPath);
   dbInstance = client;
   return client;
 }
