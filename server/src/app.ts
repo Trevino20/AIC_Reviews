@@ -14,6 +14,7 @@ import businessesRoutes from './routes/businesses.js';
 import devicesRoutes from './routes/devices.js';
 import publicRoutes from './routes/public.js';
 import usersRoutes from './routes/users.js';
+import { resolvePublicBaseUrl } from './utils/url.js';
 
 let initPromise: Promise<void> | null = null;
 
@@ -183,7 +184,7 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
       ],
     );
 
-    const baseUrl = (process.env.APP_BASE_URL || process.env.URL || 'http://localhost:5173').replace(/\/$/, '');
+    const baseUrl = resolvePublicBaseUrl(req);
     res.redirect(302, `${baseUrl}/${device.business_slug}?source=${device.device_type.toLowerCase()}&device=${device.device_code}&tracked=1`);
   });
 

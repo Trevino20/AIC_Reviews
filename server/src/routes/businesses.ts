@@ -12,6 +12,7 @@ import {
 } from '../services/ai.js';
 import { logAudit } from '../services/audit.js';
 import { encryptSecret, maskApiKey } from '../utils/crypto.js';
+import { resolvePublicBaseUrl } from '../utils/url.js';
 import {
   aiConfigSchema,
   businessCreateSchema,
@@ -240,7 +241,7 @@ router.post('/', requireRoles('SUPER_ADMIN'), async (req, res) => {
 
   const businessId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const baseUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+  const baseUrl = resolvePublicBaseUrl(req);
   const welcomeMessage =
     data.welcome_message?.trim() ||
     `Thank you for visiting ${businessName}! We would love to hear about your experience. Share a few details about your visit, and our AI assistant will help you express your feedback.`;
@@ -493,7 +494,7 @@ router.put(
 
     // Keep device redirect URLs in sync if slug changed
     if (nextSlug !== existing.business_slug) {
-      const baseUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+      const baseUrl = resolvePublicBaseUrl(req);
       const devices = await db.query<{ device_id: string; device_type: string; device_code: string }>(
         `SELECT device_id, device_type, device_code FROM qr_nfc_devices WHERE business_id = $1`,
         [businessId],

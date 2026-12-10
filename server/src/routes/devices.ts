@@ -4,12 +4,13 @@ import QRCode from 'qrcode';
 import { getDb } from '../db/index.js';
 import { authenticate, requireBusinessAccess } from '../middleware/auth.js';
 import { logAudit } from '../services/audit.js';
+import { resolvePublicBaseUrl } from '../utils/url.js';
 import { deviceCreateSchema, sanitizePlainText } from '../utils/validation.js';
 
 const router = Router();
 
-function buildDeviceRedirectUrl(slug: string, type: 'QR' | 'NFC', code: string): string {
-  const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+function buildDeviceRedirectUrl(slug: string, type: 'QR' | 'NFC', code: string, req?: any): string {
+  const baseUrl = resolvePublicBaseUrl(req);
   return `${baseUrl}/${slug}?source=${type.toLowerCase()}&device=${code}`;
 }
 
@@ -20,6 +21,11 @@ router.get(
   requireBusinessAccess({ paramName: 'id', allowStaff: true }),
   async (req, res) => {
     const db = getDb();
+    const biz = await db.queryOne<{ business_slug: string }>(
+      `SELECT business_slug FROM businesses WHERE business_id = $1`,
+      [req.params.id],
+    );
+
     const devices = await db.query<{
       device_id: string;
       business_id: string;
@@ -38,15 +44,26 @@ router.get(
 
     const enriched = await Promise.all(
       devices.map(async (d) => {
+        const liveUrl = biz
+          ? buildDeviceRedirectUrl(biz.business_slug, d.device_type, d.device_code, req)
+          : d.redirect_url;
+
+        if (liveUrl !== d.redirect_url) {
+          await db.execute(
+            `UPDATE qr_nfc_devices SET redirect_url = $1, updated_at = $2 WHERE device_id = $3`,
+            [liveUrl, new Date().toISOString(), d.device_id],
+          );
+        }
+
         const qrDataUrl =
           d.device_type === 'QR'
-            ? await QRCode.toDataURL(d.redirect_url, {
+            ? await QRCode.toDataURL(liveUrl, {
                 width: 400,
                 margin: 2,
                 color: { dark: '#0f172a', light: '#ffffff' },
               })
             : null;
-        return { ...d, qr_data_url: qrDataUrl };
+        return { ...d, redirect_url: liveUrl, qr_data_url: qrDataUrl };
       }),
     );
 
@@ -80,7 +97,7 @@ router.post(
     const prefix = parsed.data.device_type;
     const slugPart = business.business_slug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
     const code = `${prefix}-${slugPart}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const redirectUrl = buildDeviceRedirectUrl(business.business_slug, prefix, code);
+    const redirectUrl = buildDeviceRedirectUrl(business.business_slug, prefix, code, req);
     const now = new Date().toISOString();
 
     await db.execute(
@@ -168,9 +185,18 @@ router.get('/devices/:deviceId/download', authenticate, async (req, res) => {
   const device = await getAuthorizedDevice(req.params.deviceId, req, res);
   if (!device) return;
 
+  const db = getDb();
+  const biz = await db.queryOne<{ business_slug: string }>(
+    `SELECT business_slug FROM businesses WHERE business_id = $1`,
+    [device.business_id],
+  );
+  const targetUrl = biz
+    ? buildDeviceRedirectUrl(biz.business_slug, device.device_type, device.device_code, req)
+    : device.redirect_url;
+
   const format = req.query.format === 'svg' ? 'svg' : 'png';
   if (format === 'svg') {
-    const svg = await QRCode.toString(device.redirect_url, {
+    const svg = await QRCode.toString(targetUrl, {
       type: 'svg',
       width: 600,
       margin: 2,
@@ -182,7 +208,7 @@ router.get('/devices/:deviceId/download', authenticate, async (req, res) => {
     return;
   }
 
-  const pngBuffer = await QRCode.toBuffer(device.redirect_url, {
+  const pngBuffer = await QRCode.toBuffer(targetUrl, {
     type: 'png',
     width: 800,
     margin: 2,
@@ -244,7 +270,7 @@ router.post('/devices/:deviceId/regenerate', authenticate, async (req, res) => {
 
   const slugPart = biz.business_slug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
   const nextCode = `${device.device_type}-${slugPart}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const nextUrl = buildDeviceRedirectUrl(biz.business_slug, device.device_type, nextCode);
+  const nextUrl = buildDeviceRedirectUrl(biz.business_slug, device.device_type, nextCode, req);
   const now = new Date().toISOString();
 
   await db.execute(
