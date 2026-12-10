@@ -13,6 +13,12 @@ const loginLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { ip: false, trustProxy: false },
+  keyGenerator: (req) =>
+    (req.headers['x-nf-client-connection-ip'] as string) ||
+    (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+    req.ip ||
+    'unknown',
   message: { error: 'Too many login attempts. Please try again later.' },
 });
 

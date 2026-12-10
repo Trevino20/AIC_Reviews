@@ -15,6 +15,12 @@ const aiRateLimiter = rateLimit({
   max: 25,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { ip: false, trustProxy: false },
+  keyGenerator: (req) =>
+    (req.headers['x-nf-client-connection-ip'] as string) ||
+    (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+    req.ip ||
+    'unknown',
   message: { error: 'Too many review generation requests. Please wait a moment and try again.' },
 });
 

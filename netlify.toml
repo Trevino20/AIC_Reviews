@@ -13,13 +13,13 @@
 # Route API and QR/NFC short redirect calls to the Express serverless function
 [[redirects]]
   from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
+  to = "/.netlify/functions/api/api/:splat"
   status = 200
   force = true
 
 [[redirects]]
   from = "/go/*"
-  to = "/.netlify/functions/api/:splat"
+  to = "/.netlify/functions/api/go/:splat"
   status = 200
   force = true
 

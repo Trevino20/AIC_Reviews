@@ -31,6 +31,7 @@ async function ensureInitialized(): Promise<void> {
 
 export function createApp(options: { lazyDbInit?: boolean } = {}) {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     helmet({
