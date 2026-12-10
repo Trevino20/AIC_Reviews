@@ -10,16 +10,16 @@
   node_bundler = "esbuild"
   included_files = ["server/src/db/migrations/**"]
 
-# Route API and QR/NFC short redirect calls to the Express serverless function
+# Route API and QR/NFC short redirect calls to the Express Netlify Function
 [[redirects]]
   from = "/api/*"
-  to = "/.netlify/functions/api/api/:splat"
+  to = "/.netlify/functions/api/:splat"
   status = 200
   force = true
 
 [[redirects]]
   from = "/go/*"
-  to = "/.netlify/functions/api/go/:splat"
+  to = "/.netlify/functions/api/:splat"
   status = 200
   force = true
 

@@ -67,15 +67,28 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
 
   // Normalize Netlify Function prefix & initialize DB lazily on cold start
   if (options.lazyDbInit) {
-    app.use(async (req, _res, next) => {
+    app.use(async (req, res, next) => {
       if (req.url.startsWith('/.netlify/functions/api')) {
         req.url = req.url.replace(/^\/\.netlify\/functions\/api(?=\/|$)/, '') || '/';
+      }
+      // Netlify redirect "/api/* -> /.netlify/functions/api/:splat" strips "/api"; restore it
+      const apiPrefixes = ['/health', '/auth', '/businesses', '/users', '/devices', '/analytics', '/public'];
+      if (apiPrefixes.some((p) => req.url === p || req.url.startsWith(`${p}/`) || req.url.startsWith(`${p}?`))) {
+        req.url = `/api${req.url}`;
+      } else if (
+        !req.url.startsWith('/api/') &&
+        !req.url.startsWith('/go/') &&
+        !req.url.startsWith('/uploads/') &&
+        req.url !== '/'
+      ) {
+        req.url = `/go${req.url}`;
       }
       try {
         await ensureInitialized();
         next();
       } catch (err) {
-        next(err);
+        const message = err instanceof Error ? err.message : 'Database initialization failed';
+        res.status(500).json({ error: message });
       }
     });
   }
@@ -162,6 +175,11 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
       });
     }
   }
+
+  // JSON 404 fallback for unmatched API routes
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
 
   // Global error handler
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

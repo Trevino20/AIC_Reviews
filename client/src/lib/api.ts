@@ -196,9 +196,16 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     credentials: 'include',
   });
 
+  const contentType = response.headers.get('content-type') || '';
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({ error: `Request failed (${response.status})` }));
+    const errBody = contentType.includes('application/json')
+      ? await response.json().catch(() => ({ error: `Request failed (${response.status})` }))
+      : { error: `Request failed (${response.status})` };
     throw new Error(errBody.error || `Request failed (${response.status})`);
+  }
+
+  if (!contentType.includes('application/json')) {
+    throw new Error('Server returned HTML instead of JSON. Ensure Netlify Functions and DATABASE_URL are deployed.');
   }
 
   return response.json() as Promise<T>;
