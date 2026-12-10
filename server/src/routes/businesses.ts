@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
@@ -47,8 +48,12 @@ interface BusinessRow {
 const isServerless = Boolean(
   process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
 );
-const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(process.cwd(), 'uploads');
-fs.mkdirSync(uploadsDir, { recursive: true });
+const uploadsDir = isServerless ? path.join(os.tmpdir(), 'uploads') : path.resolve(process.cwd(), 'uploads');
+try {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+} catch {
+  // ignore in read-only environments
+}
 
 const upload = multer({
   storage: multer.diskStorage({

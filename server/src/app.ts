@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -67,7 +68,7 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
 
   // Normalize Netlify Function prefix & initialize DB lazily on cold start
   if (options.lazyDbInit) {
-    app.use(async (req, res, next) => {
+    app.use((req, _res, next) => {
       if (req.url.startsWith('/.netlify/functions/api')) {
         req.url = req.url.replace(/^\/\.netlify\/functions\/api(?=\/|$)/, '') || '/';
       }
@@ -83,6 +84,44 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
       ) {
         req.url = `/go${req.url}`;
       }
+      next();
+    });
+  }
+
+  // Uploaded business logos
+  const isServerless = Boolean(
+    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
+  );
+  const uploadsDir = isServerless ? path.join(os.tmpdir(), 'uploads') : path.resolve(process.cwd(), 'uploads');
+  try {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  } catch {
+    // ignore in read-only environments
+  }
+  app.use('/uploads', express.static(uploadsDir));
+
+  // Health check (also verifies DB connectivity without crashing)
+  app.get('/api/health', async (_req, res) => {
+    try {
+      if (options.lazyDbInit) {
+        await ensureInitialized();
+      }
+      res.json({
+        status: 'ok',
+        db_configured: Boolean(process.env.DATABASE_URL),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      res.status(500).json({
+        status: 'error',
+        db_configured: Boolean(process.env.DATABASE_URL),
+        error: err instanceof Error ? err.message : 'Database initialization failed',
+      });
+    }
+  });
+
+  if (options.lazyDbInit) {
+    app.use(async (_req, res, next) => {
       try {
         await ensureInitialized();
         next();
@@ -92,19 +131,6 @@ export function createApp(options: { lazyDbInit?: boolean } = {}) {
       }
     });
   }
-
-  // Uploaded business logos
-  const isServerless = Boolean(
-    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
-  );
-  const uploadsDir = isServerless ? '/tmp/uploads' : path.resolve(process.cwd(), 'uploads');
-  fs.mkdirSync(uploadsDir, { recursive: true });
-  app.use('/uploads', express.static(uploadsDir));
-
-  // Health check
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
-  });
 
   // REST API routes
   app.use('/api/auth', authRoutes);

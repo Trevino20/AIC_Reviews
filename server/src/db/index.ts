@@ -322,6 +322,15 @@ export async function initDatabase(overrideUrl?: string): Promise<DBClient> {
     return client;
   }
 
+  const isServerless = Boolean(
+    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT,
+  );
+  if (isServerless && !overrideUrl) {
+    throw new Error(
+      'DATABASE_URL environment variable is missing on Netlify. Set DATABASE_URL (your Supabase connection string) and PG_SSL=true in Netlify Site configuration -> Environment variables.',
+    );
+  }
+
   const sqlitePath = dbUrl.startsWith('sqlite:') ? dbUrl.slice('sqlite:'.length) : dbUrl;
   const resolvedPath = sqlitePath === ':memory:' ? ':memory:' : path.resolve(process.cwd(), sqlitePath);
   const { DatabaseSync } = await import('node:sqlite');
