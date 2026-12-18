@@ -82,6 +82,27 @@ export const loginSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
 });
 
+export const directRegisterSchema = z.object({
+  full_name: z.string().min(2, 'Full name is required').max(150),
+  email: z.string().email('Valid email is required').max(180),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  business_name: z.string().min(2, 'Business name is required').max(180),
+  business_slug: z.string().min(2).max(120).optional(),
+  category: z.string().max(100).optional(),
+  description: z.string().max(2000).optional(),
+  google_review_url: z.string().min(8, 'Valid Google Review URL is required').max(1000),
+  location_name: z.string().max(180).optional(),
+  address: z.string().max(500).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  postal_code: z.string().max(20).optional(),
+  country: z.string().max(100).optional(),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().email('Valid email is required').max(180),
+});
+
 export const businessCreateSchema = z.object({
   business_name: z.string().min(2).max(180),
   business_slug: z.string().min(2).max(120).optional(),
@@ -108,7 +129,7 @@ export const userCreateSchema = z.object({
   full_name: z.string().min(2).max(150),
   email: z.string().email().max(180),
   password: z.string().min(6).max(128),
-  role: z.enum(['SUPER_ADMIN', 'BUSINESS_ADMIN', 'BUSINESS_STAFF', 'CUSTOMER']),
+  role: z.enum(['SUPER_ADMIN', 'B2B_OWNER', 'B2B_STAFF', 'B2C_OWNER', 'B2C_STAFF', 'CUSTOMER']),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   business_ids: z.array(z.string()).optional(),
 });
@@ -116,7 +137,7 @@ export const userCreateSchema = z.object({
 export const userUpdateSchema = z.object({
   full_name: z.string().min(2).max(150).optional(),
   email: z.string().email().max(180).optional(),
-  role: z.enum(['SUPER_ADMIN', 'BUSINESS_ADMIN', 'BUSINESS_STAFF', 'CUSTOMER']).optional(),
+  role: z.enum(['SUPER_ADMIN', 'B2B_OWNER', 'B2B_STAFF', 'B2C_OWNER', 'B2C_STAFF', 'CUSTOMER']).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   business_ids: z.array(z.string()).optional(),
 });

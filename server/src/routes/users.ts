@@ -15,9 +15,11 @@ const router = Router();
 
 const ROLE_TO_ID: Record<UserRole, number> = {
   SUPER_ADMIN: 1,
-  BUSINESS_ADMIN: 2,
-  BUSINESS_STAFF: 3,
+  B2C_OWNER: 2,
+  B2C_STAFF: 3,
   CUSTOMER: 4,
+  B2B_OWNER: 5,
+  B2B_STAFF: 6,
 };
 
 router.use(authenticate, requireRoles('SUPER_ADMIN'));

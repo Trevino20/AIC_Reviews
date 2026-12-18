@@ -13,7 +13,7 @@ export function BusinessProfile() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
-  const isStaff = user?.role === 'BUSINESS_STAFF';
+  const isStaff = user?.role === 'B2C_STAFF' || user?.role === 'B2B_STAFF';
 
   useEffect(() => {
     if (!selectedBusinessId) return;

@@ -240,118 +240,146 @@ router.post('/', requireRoles('SUPER_ADMIN'), async (req, res) => {
   }
 
   const businessId = crypto.randomUUID();
+  const accountId = crypto.randomUUID();
+  const b2cId = crypto.randomUUID();
+  const locationId = crypto.randomUUID();
   const now = new Date().toISOString();
+  const endsAt = new Date(Date.now() + 30 * 86400000).toISOString();
   const baseUrl = resolvePublicBaseUrl(req);
   const welcomeMessage =
     data.welcome_message?.trim() ||
-    `Thank you for visiting ${businessName}! We would love to hear about your experience. Share a few details about your visit, and our AI assistant will help you express your feedback.`;
-  const feedbackHeading = data.feedback_heading?.trim() || 'What did you like about our service?';
-
-  await db.execute(
-    `INSERT INTO businesses (
-      business_id, business_name, business_slug, logo_url, description, category,
-      address, contact_number, email, website_url, google_review_url,
-      welcome_message, feedback_heading, allow_business_prompt_edit, status, created_at, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-    [
-      businessId,
-      businessName,
-      slug,
-      data.logo_url?.trim() || null,
-      data.description ? sanitizePlainText(data.description) : null,
-      data.category ? sanitizePlainText(data.category) : 'General Business',
-      data.address ? sanitizePlainText(data.address) : null,
-      data.contact_number ? sanitizePlainText(data.contact_number) : null,
-      data.email?.trim() || null,
-      data.website_url?.trim() || null,
-      data.google_review_url.trim(),
-      sanitizePlainText(welcomeMessage),
-      sanitizePlainText(feedbackHeading),
-      data.allow_business_prompt_edit ?? true,
-      data.status || 'ACTIVE',
-      now,
-      now,
-    ],
-  );
-
-  // Create default AI configuration (with optional API ID & encrypted API key provided at business creation)
-  const defaultBusinessPrompt = `You are an AI review-writing assistant for ${businessName}. Generate natural, conversational review suggestions based on the business description. Use simple language and avoid exaggerated marketing statements. Generate three different review options with different writing styles.`;
+    `Thank you for visiting ${businessName}! We would love to hear about your experience.`;
+  const feedbackHeading = data.feedback_heading?.trim() || 'Share your review';
   const initProvider = data.provider || 'local_ai';
   const initApiId = data.api_id ? sanitizePlainText(data.api_id) : null;
   const initEncryptedKey =
     data.api_key && data.api_key.trim().length > 0 ? encryptSecret(data.api_key.trim()) : null;
   const initKeyHint =
     data.api_key && data.api_key.trim().length > 0 ? maskApiKey(data.api_key.trim()) : null;
+  const defaultBusinessPrompt = `You are an AI review-writing assistant for ${businessName}. Generate natural, conversational review suggestions based on the business description. Use simple language and avoid exaggerated marketing statements. Generate three different review options with different writing styles.`;
+  const qrCode = `QR-${slug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
-  await db.execute(
-    `INSERT INTO ai_configurations (
-      configuration_id, business_id, provider, api_id, api_endpoint, encrypted_api_key, api_key_hint,
-      model_name, system_prompt, business_prompt, temperature, max_tokens, language, is_active, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-    [
-      crypto.randomUUID(),
-      businessId,
-      initProvider,
-      initApiId,
-      '',
-      initEncryptedKey,
-      initKeyHint,
-      initProvider === 'openai'
-        ? 'gpt-4o-mini'
-        : initProvider === 'gemini'
-          ? 'gemini-2.0-flash'
-          : initProvider === 'anthropic'
-            ? 'claude-3-5-haiku-latest'
-            : 'reviewpulse-smart-v1',
-      DEFAULT_SYSTEM_PROMPT,
-      defaultBusinessPrompt,
-      0.7,
-      600,
-      'English',
-      true,
-      now,
-    ],
-  );
+  await db.withTransaction(async (tx) => {
+    await tx.execute(
+      `INSERT INTO accounts (account_id, account_type, account_name, account_slug, status, created_at, updated_at)
+       VALUES ($1,'B2C',$2,$3,$4,$5,$6)`,
+      [accountId, businessName, slug, data.status || 'ACTIVE', now, now],
+    );
 
-  // Create initial QR and NFC devices
-  const qrCode = `QR-${slug.slice(0, 6).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const nfcCode = `NFC-${slug.slice(0, 6).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    await tx.execute(
+      `INSERT INTO b2c_accounts (b2c_id, account_id, ownership_type, parent_b2b_id, billing_mode, status, created_at, updated_at)
+       VALUES ($1,$2,'DIRECT',NULL,'INDEPENDENT',$3,$4,$5)`,
+      [b2cId, accountId, data.status || 'ACTIVE', now, now],
+    );
 
-  await db.execute(
-    `INSERT INTO qr_nfc_devices (
-      device_id, business_id, device_type, device_label, device_code, redirect_url, status, scan_count, created_at, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [
-      crypto.randomUUID(),
-      businessId,
-      'QR',
-      'Primary Counter QR Code',
-      qrCode,
-      `${baseUrl}/${slug}?source=qr&device=${qrCode}`,
-      'ACTIVE',
-      0,
-      now,
-      now,
-    ],
-  );
+    await tx.execute(
+      `INSERT INTO businesses (
+        business_id, b2c_id, business_name, business_slug, logo_url, description, category,
+        address, contact_number, email, website_url, google_review_url,
+        welcome_message, feedback_heading, allow_business_prompt_edit, status, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+      [
+        businessId,
+        b2cId,
+        businessName,
+        slug,
+        data.logo_url?.trim() || null,
+        data.description ? sanitizePlainText(data.description) : null,
+        data.category ? sanitizePlainText(data.category) : 'General Business',
+        data.address ? sanitizePlainText(data.address) : null,
+        data.contact_number ? sanitizePlainText(data.contact_number) : null,
+        data.email?.trim() || null,
+        data.website_url?.trim() || null,
+        data.google_review_url.trim(),
+        sanitizePlainText(welcomeMessage),
+        sanitizePlainText(feedbackHeading),
+        data.allow_business_prompt_edit ?? true,
+        data.status || 'ACTIVE',
+        now,
+        now,
+      ],
+    );
 
-  await db.execute(
-    `INSERT INTO qr_nfc_devices (
-      device_id, business_id, device_type, device_label, device_code, redirect_url, status, scan_count, created_at, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [
-      crypto.randomUUID(),
-      businessId,
-      'NFC',
-      'Primary NFC Tap Tag',
-      nfcCode,
-      `${baseUrl}/${slug}?source=nfc&device=${nfcCode}`,
-      'ACTIVE',
-      0,
-      now,
-      now,
-    ],
-  );
+    await tx.execute(
+      `INSERT INTO business_locations (
+        location_id, b2c_id, business_id, location_name, address, google_review_url, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        locationId,
+        b2cId,
+        businessId,
+        `${businessName} - Primary Location`,
+        data.address ? sanitizePlainText(data.address) : null,
+        data.google_review_url.trim(),
+        now,
+        now,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO ai_configurations (
+        configuration_id, business_id, provider, api_id, api_endpoint, encrypted_api_key, api_key_hint,
+        model_name, system_prompt, business_prompt, temperature, max_tokens, language, is_active, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [
+        crypto.randomUUID(),
+        businessId,
+        initProvider,
+        initApiId,
+        '',
+        initEncryptedKey,
+        initKeyHint,
+        initProvider === 'openai'
+          ? 'gpt-4o-mini'
+          : initProvider === 'gemini'
+            ? 'gemini-2.0-flash'
+            : initProvider === 'anthropic'
+              ? 'claude-3-5-haiku-latest'
+              : 'reviewpulse-smart-v1',
+        DEFAULT_SYSTEM_PROMPT,
+        defaultBusinessPrompt,
+        0.7,
+        600,
+        'English',
+        true,
+        now,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO qr_nfc_devices (
+        device_id, business_id, location_id, device_type, device_label, device_code, redirect_url, status, scan_count, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        crypto.randomUUID(),
+        businessId,
+        locationId,
+        'QR',
+        'Primary Counter QR Code',
+        qrCode,
+        `${baseUrl}/${slug}?source=qr&device=${qrCode}`,
+        'ACTIVE',
+        0,
+        now,
+        now,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO account_limits (
+        limit_id, account_id, max_b2c_businesses, max_qr_per_b2c, max_locations_per_b2c, max_nfc_per_b2c,
+        max_ai_generations_month, max_ai_tokens_month, max_scans_month, max_staff_users, updated_at
+      ) VALUES ($1,$2,1,1,1,10,1000,500000,5000,3,$3)`,
+      [crypto.randomUUID(), accountId, now],
+    );
+
+    await tx.execute(
+      `INSERT INTO subscriptions (
+        subscription_id, account_id, plan_id, billing_cycle, status, starts_at, ends_at, created_at, updated_at
+      ) VALUES ($1,$2,'plan-b2c-starter','MONTHLY','ACTIVE',$3,$4,$5,$6)`,
+      [crypto.randomUUID(), accountId, now, endsAt, now, now],
+    );
+  });
 
   await logAudit({
     userId: req.user!.userId,
@@ -691,8 +719,8 @@ async function upsertAIConfigHandler(req: any, res: any) {
     is_active: number | boolean;
   }>(`SELECT * FROM ai_configurations WHERE business_id = $1`, [businessId]);
 
-  // Business Admin can only update business_prompt and language (and only if permitted by Super Admin)
-  if (user.role === 'BUSINESS_ADMIN') {
+  // B2C/B2B Owners can only update business_prompt and language (and only if permitted by Super Admin)
+  if (user.role === 'B2C_OWNER' || user.role === 'B2B_OWNER') {
     if (!Boolean(biz.allow_business_prompt_edit)) {
       res.status(403).json({
         error: 'Super Admin has locked AI prompt editing for this business.',

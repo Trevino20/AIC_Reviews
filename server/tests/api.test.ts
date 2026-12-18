@@ -327,31 +327,100 @@ describe('ReviewPulse AI Multi-Tenant API & Security Suite', () => {
     assert.equal(found.device_code, 'QR-TAJ-01');
   });
 
-  it('generates downloadable QR PNG/SVG and tracks /go/:deviceCode redirects', async () => {
-    const createQr = await req(`/api/businesses/${tajId}/qr`, {
+  it('enforces 1 QR code per B2C, allows multiple NFC tags mapped to single location, and supports PNG/SVG + /go redirects', async () => {
+    // Attempting to create a 2nd QR code for Taj (which already has 1) must be rejected with 409
+    const duplicateQr = await req(`/api/businesses/${tajId}/qr`, {
       method: 'POST',
       token: tajAdminToken,
-      body: { device_type: 'QR', device_label: 'Patio Table 9' },
+      body: { device_type: 'QR', device_label: 'Extra QR' },
     });
-    assert.equal(createQr.status, 201);
-    const dev = createQr.data.device;
-    assert.ok(dev.qr_data_url.startsWith('data:image/png;base64,'));
+    assert.equal(duplicateQr.status, 409);
 
-    const svgDownload = await req(`/api/devices/${dev.device_id}/download?format=svg`, {
+    // Creating an additional NFC tag succeeds and links to Taj's single location
+    const createNfc = await req(`/api/businesses/${tajId}/qr`, {
+      method: 'POST',
+      token: tajAdminToken,
+      body: { device_type: 'NFC', device_label: 'Patio Table 9 NFC' },
+    });
+    assert.equal(createNfc.status, 201);
+    const nfcDev = createNfc.data.device;
+    assert.equal(nfcDev.device_type, 'NFC');
+
+    const svgDownload = await req(`/api/devices/dev-taj-qr-1/download?format=svg`, {
       token: tajAdminToken,
     });
     assert.equal(svgDownload.status, 200);
     assert.ok(svgDownload.raw.includes('<svg'));
 
-    const pngDownload = await req(`/api/devices/${dev.device_id}/download?format=png`, {
+    const pngDownload = await req(`/api/devices/dev-taj-qr-1/download?format=png`, {
       token: tajAdminToken,
     });
     assert.equal(pngDownload.status, 200);
     assert.equal(pngDownload.headers['content-type'], 'image/png');
 
-    const redirectRes = await req(`/go/${dev.device_code}`);
+    const redirectRes = await req(`/go/${nfcDev.device_code}`);
     assert.equal(redirectRes.status, 302);
     assert.ok(redirectRes.headers.location?.includes('/taj-restaurant'));
-    assert.ok(redirectRes.headers.location?.includes(`device=${dev.device_code}`));
+    assert.ok(redirectRes.headers.location?.includes(`device=${nfcDev.device_code}`));
+  });
+
+  it('supports Direct B2C registration, refresh tokens, forgot-password, and B2B -> B2C tenant isolation', async () => {
+    const regRes = await req('/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Kiran Patel',
+        email: 'kiran@patelbakers.com',
+        password: 'Password@123',
+        business_name: 'Patel Bakers',
+        business_slug: 'patel-bakers',
+        category: 'Bakery',
+        google_review_url: 'https://g.page/r/patel-bakers/review',
+        city: 'Ahmedabad',
+      },
+    });
+    assert.equal(regRes.status, 201);
+    assert.equal(regRes.data.user.role, 'B2C_OWNER');
+    assert.equal(regRes.data.user.account_type, 'B2C');
+    assert.equal(regRes.data.user.b2b_id, null);
+
+    // Refresh token issues a new access token
+    const refreshRes = await req('/api/auth/refresh', {
+      method: 'POST',
+      body: { refresh_token: regRes.data.refresh_token },
+    });
+    assert.equal(refreshRes.status, 200);
+    assert.ok(refreshRes.data.token);
+
+    // Forgot password responds neutrally
+    const forgotRes = await req('/api/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'kiran@patelbakers.com' },
+    });
+    assert.equal(forgotRes.status, 200);
+
+    // DB constraint prevents creating a 2nd location for the same B2C business
+    const newBizId = regRes.data.user.assigned_businesses[0].business_id;
+    await assert.rejects(async () => {
+      await db.execute(
+        `INSERT INTO business_locations (location_id, b2c_id, business_id, location_name, google_review_url, created_at, updated_at)
+         VALUES ('loc-dup-test', $1, $2, 'Second Branch', 'https://g.page/r/patel-bakers/review', '2026-01-01', '2026-01-01')`,
+        [regRes.data.user.b2c_id, newBizId],
+      );
+    });
+
+    // B2B Owner (ABC Marketing Agency) can access managed Taj Restaurant but NOT Direct Horizon Dental
+    const b2bLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'b2b@abcagency.com', password: 'B2B@123456' },
+    });
+    assert.equal(b2bLogin.status, 200);
+    assert.equal(b2bLogin.data.user.role, 'B2B_OWNER');
+    assert.equal(b2bLogin.data.user.account_type, 'B2B');
+
+    const b2bTaj = await req(`/api/businesses/${tajId}`, { token: b2bLogin.data.token });
+    assert.equal(b2bTaj.status, 200);
+
+    const b2bHorizon = await req(`/api/businesses/${horizonId}`, { token: b2bLogin.data.token });
+    assert.equal(b2bHorizon.status, 403);
   });
 });

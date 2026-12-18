@@ -3,6 +3,7 @@ import { getDb } from '../db/index.js';
 
 export interface AuditEntry {
   userId?: string | null;
+  accountId?: string | null;
   businessId?: string | null;
   action: string;
   details?: string | Record<string, unknown>;
@@ -20,11 +21,12 @@ export async function logAudit(entry: AuditEntry): Promise<void> {
           : null;
 
     await db.execute(
-      `INSERT INTO audit_logs (log_id, user_id, business_id, action, details, ip_address, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO audit_logs (log_id, user_id, account_id, business_id, action, details, ip_address, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         crypto.randomUUID(),
         entry.userId ?? null,
+        entry.accountId ?? null,
         entry.businessId ?? null,
         entry.action,
         detailsText,

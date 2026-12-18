@@ -23,7 +23,8 @@ export function BusinessAIPrompt() {
   }, [selectedBusinessId]);
 
   const canEdit =
-    user?.role === 'BUSINESS_ADMIN' && Boolean(config?.allow_business_prompt_edit);
+    (user?.role === 'B2C_OWNER' || user?.role === 'B2B_OWNER') &&
+    Boolean(config?.allow_business_prompt_edit);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,7 +66,7 @@ export function BusinessAIPrompt() {
           <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <Lock className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {user?.role === 'BUSINESS_STAFF'
+              {user?.role === 'B2C_STAFF' || user?.role === 'B2B_STAFF'
                 ? 'Staff accounts can view AI prompt settings, while editing is restricted to Business Admins.'
                 : 'AI prompt editing is currently locked by the Super Admin for this business.'}
             </span>

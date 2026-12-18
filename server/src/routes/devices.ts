@@ -84,8 +84,8 @@ router.post(
     }
 
     const db = getDb();
-    const business = await db.queryOne<{ business_id: string; business_slug: string }>(
-      `SELECT business_id, business_slug FROM businesses WHERE business_id = $1`,
+    const business = await db.queryOne<{ business_id: string; business_slug: string; b2c_id: string | null }>(
+      `SELECT business_id, business_slug, b2c_id FROM businesses WHERE business_id = $1`,
       [req.params.id],
     );
     if (!business) {
@@ -93,30 +93,99 @@ router.post(
       return;
     }
 
-    const deviceId = crypto.randomUUID();
     const prefix = parsed.data.device_type;
+
+    const location = await db.queryOne<{ location_id: string }>(
+      `SELECT location_id FROM business_locations WHERE business_id = $1`,
+      [business.business_id],
+    );
+
+    const deviceId = crypto.randomUUID();
     const slugPart = business.business_slug.slice(0, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
     const code = `${prefix}-${slugPart}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
     const redirectUrl = buildDeviceRedirectUrl(business.business_slug, prefix, code, req);
     const now = new Date().toISOString();
 
-    await db.execute(
-      `INSERT INTO qr_nfc_devices (
-        device_id, business_id, device_type, device_label, device_code, redirect_url, status, scan_count, created_at, updated_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [
-        deviceId,
-        business.business_id,
-        prefix,
-        sanitizePlainText(parsed.data.device_label),
-        code,
-        redirectUrl,
-        'ACTIVE',
-        0,
-        now,
-        now,
-      ],
-    );
+    try {
+      await db.withTransaction(async (tx) => {
+        if (prefix === 'QR') {
+          const existingQr = await tx.queryOne<{ device_id: string }>(
+            `SELECT device_id FROM qr_nfc_devices WHERE business_id = $1 AND device_type = 'QR'`,
+            [business.business_id],
+          );
+          if (existingQr) {
+            throw Object.assign(
+              new Error('Every B2C business is limited to exactly ONE QR code. Use regenerate to rotate your existing QR code.'),
+              { statusCode: 409 },
+            );
+          }
+        } else {
+          // Enforce NFC quota from owning account (parent B2B if B2B_MANAGED, otherwise B2C's own account)
+          let quotaAccountId: string | null = null;
+          if (business.b2c_id) {
+            const b2c = await tx.queryOne<{
+              account_id: string;
+              ownership_type: string;
+              parent_b2b_id: string | null;
+            }>(`SELECT account_id, ownership_type, parent_b2b_id FROM b2c_accounts WHERE b2c_id = $1`, [
+              business.b2c_id,
+            ]);
+            if (b2c?.ownership_type === 'B2B_MANAGED' && b2c.parent_b2b_id) {
+              const parentB2b = await tx.queryOne<{ account_id: string }>(
+                `SELECT account_id FROM b2b_accounts WHERE b2b_id = $1`,
+                [b2c.parent_b2b_id],
+              );
+              quotaAccountId = parentB2b?.account_id ?? null;
+            } else {
+              quotaAccountId = b2c?.account_id ?? null;
+            }
+          }
+
+          if (quotaAccountId) {
+            const limits = await tx.queryOne<{ max_nfc_per_b2c: number }>(
+              `SELECT max_nfc_per_b2c FROM account_limits WHERE account_id = $1`,
+              [quotaAccountId],
+            );
+            const nfcCountRow = await tx.queryOne<{ cnt: number | string }>(
+              `SELECT COUNT(*) as cnt FROM qr_nfc_devices WHERE business_id = $1 AND device_type = 'NFC'`,
+              [business.business_id],
+            );
+            const currentNfc = Number(nfcCountRow?.cnt ?? 0);
+            if (limits && currentNfc >= Number(limits.max_nfc_per_b2c)) {
+              throw Object.assign(
+                new Error(
+                  `NFC tag limit reached (${currentNfc}/${limits.max_nfc_per_b2c}). Contact your administrator to increase the limit.`,
+                ),
+                { statusCode: 403 },
+              );
+            }
+          }
+        }
+
+        await tx.execute(
+          `INSERT INTO qr_nfc_devices (
+            device_id, business_id, location_id, device_type, device_label, device_code, redirect_url, status, scan_count, created_at, updated_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [
+            deviceId,
+            business.business_id,
+            location?.location_id ?? null,
+            prefix,
+            sanitizePlainText(parsed.data.device_label),
+            code,
+            redirectUrl,
+            'ACTIVE',
+            0,
+            now,
+            now,
+          ],
+        );
+      });
+    } catch (err: any) {
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+      res.status(status).json({ error: err?.message || 'Failed to create device' });
+      return;
+    }
 
     const qrDataUrl =
       prefix === 'QR'
@@ -221,7 +290,7 @@ router.get('/devices/:deviceId/download', authenticate, async (req, res) => {
 
 // Activate or deactivate a QR/NFC device
 router.patch('/devices/:deviceId/status', authenticate, async (req, res) => {
-  if (req.user!.role === 'BUSINESS_STAFF' || req.user!.role === 'CUSTOMER') {
+  if (req.user!.role === 'B2C_STAFF' || req.user!.role === 'B2B_STAFF' || req.user!.role === 'CUSTOMER') {
     res.status(403).json({ error: 'Insufficient permissions' });
     return;
   }
@@ -250,7 +319,7 @@ router.patch('/devices/:deviceId/status', authenticate, async (req, res) => {
 
 // Regenerate QR/NFC device code and redirect URL
 router.post('/devices/:deviceId/regenerate', authenticate, async (req, res) => {
-  if (req.user!.role === 'BUSINESS_STAFF' || req.user!.role === 'CUSTOMER') {
+  if (req.user!.role === 'B2C_STAFF' || req.user!.role === 'B2B_STAFF' || req.user!.role === 'CUSTOMER') {
     res.status(403).json({ error: 'Insufficient permissions' });
     return;
   }
@@ -304,7 +373,7 @@ router.post('/devices/:deviceId/regenerate', authenticate, async (req, res) => {
 
 // Delete a device
 router.delete('/devices/:deviceId', authenticate, async (req, res) => {
-  if (req.user!.role === 'BUSINESS_STAFF' || req.user!.role === 'CUSTOMER') {
+  if (req.user!.role === 'B2C_STAFF' || req.user!.role === 'B2B_STAFF' || req.user!.role === 'CUSTOMER') {
     res.status(403).json({ error: 'Insufficient permissions' });
     return;
   }

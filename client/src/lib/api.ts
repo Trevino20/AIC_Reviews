@@ -1,4 +1,11 @@
-export type UserRole = 'SUPER_ADMIN' | 'BUSINESS_ADMIN' | 'BUSINESS_STAFF' | 'CUSTOMER';
+export type AccountType = 'SUPER_ADMIN' | 'B2B' | 'B2C';
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'B2B_OWNER'
+  | 'B2B_STAFF'
+  | 'B2C_OWNER'
+  | 'B2C_STAFF'
+  | 'CUSTOMER';
 
 export interface AssignedBusinessSummary {
   business_id: string;
@@ -12,6 +19,10 @@ export interface AuthUser {
   full_name: string;
   email: string;
   role: UserRole;
+  account_id?: string | null;
+  account_type?: AccountType | null;
+  b2b_id?: string | null;
+  b2c_id?: string | null;
   assigned_businesses: AssignedBusinessSummary[];
 }
 

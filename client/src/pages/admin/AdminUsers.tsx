@@ -25,7 +25,7 @@ export function AdminUsers() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('BUSINESS_ADMIN');
+  const [role, setRole] = useState<UserRole>('B2C_OWNER');
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [selectedBizIds, setSelectedBizIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -66,7 +66,7 @@ export function AdminUsers() {
     setFullName('');
     setEmail('');
     setPassword('');
-    setRole('BUSINESS_ADMIN');
+    setRole('B2C_OWNER');
     setStatus('ACTIVE');
     setSelectedBizIds([]);
     setModalOpen(true);
@@ -205,8 +205,10 @@ export function AdminUsers() {
           >
             <option value="">All Roles</option>
             <option value="SUPER_ADMIN">Super Admin</option>
-            <option value="BUSINESS_ADMIN">Business Admin</option>
-            <option value="BUSINESS_STAFF">Business Staff</option>
+            <option value="B2B_OWNER">B2B Owner</option>
+            <option value="B2B_STAFF">B2B Staff</option>
+            <option value="B2C_OWNER">B2C Owner</option>
+            <option value="B2C_STAFF">B2C Staff</option>
             <option value="CUSTOMER">Customer</option>
           </select>
         </div>
@@ -390,8 +392,10 @@ export function AdminUsers() {
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50"
                   >
                     <option value="SUPER_ADMIN">Super Admin</option>
-                    <option value="BUSINESS_ADMIN">Business Admin</option>
-                    <option value="BUSINESS_STAFF">Business Staff</option>
+                    <option value="B2B_OWNER">B2B Owner</option>
+                    <option value="B2B_STAFF">B2B Staff</option>
+                    <option value="B2C_OWNER">B2C Owner</option>
+                    <option value="B2C_STAFF">B2C Staff</option>
                     <option value="CUSTOMER">Customer</option>
                   </select>
                 </div>
@@ -409,7 +413,7 @@ export function AdminUsers() {
                 </div>
               </div>
 
-              {(role === 'BUSINESS_ADMIN' || role === 'BUSINESS_STAFF') && (
+              {(role === 'B2C_OWNER' || role === 'B2C_STAFF' || role === 'B2B_STAFF') && (
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Assign to Businesses

@@ -15,7 +15,7 @@ export function BusinessQrNfc() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [printDevice, setPrintDevice] = useState<QRNFCDeviceRecord | null>(null);
 
-  const isStaff = user?.role === 'BUSINESS_STAFF';
+  const isStaff = user?.role === 'B2C_STAFF' || user?.role === 'B2B_STAFF';
 
   const loadDevices = useCallback(async () => {
     if (!selectedBusinessId) return;

@@ -19,7 +19,12 @@ export function LoginPage() {
       const user = await login(email, password);
       if (user.role === 'SUPER_ADMIN') {
         navigate('/admin');
-      } else if (user.role === 'BUSINESS_ADMIN' || user.role === 'BUSINESS_STAFF') {
+      } else if (
+        user.role === 'B2C_OWNER' ||
+        user.role === 'B2C_STAFF' ||
+        user.role === 'B2B_OWNER' ||
+        user.role === 'B2B_STAFF'
+      ) {
         navigate('/business');
       } else {
         navigate('/taj-restaurant');
@@ -124,10 +129,18 @@ export function LoginPage() {
               </button>
               <button
                 type="button"
+                onClick={() => fillDemo('b2b@abcagency.com', 'B2B@123456')}
+                className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-left text-xs hover:bg-slate-50"
+              >
+                <span className="font-semibold text-slate-800">B2B Agency Owner</span>
+                <span className="font-mono text-slate-500">b2b@abcagency.com</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => fillDemo('rajesh@tajrestaurant.com', 'Business@123')}
                 className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-left text-xs hover:bg-slate-50"
               >
-                <span className="font-semibold text-slate-800">Business Admin (Taj)</span>
+                <span className="font-semibold text-slate-800">B2C Owner (Taj)</span>
                 <span className="font-mono text-slate-500">rajesh@tajrestaurant.com</span>
               </button>
               <button
@@ -135,7 +148,7 @@ export function LoginPage() {
                 onClick={() => fillDemo('priya@tajrestaurant.com', 'Staff@123')}
                 className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-left text-xs hover:bg-slate-50"
               >
-                <span className="font-semibold text-slate-800">Business Staff (Taj)</span>
+                <span className="font-semibold text-slate-800">B2C Staff (Taj)</span>
                 <span className="font-mono text-slate-500">priya@tajrestaurant.com</span>
               </button>
             </div>

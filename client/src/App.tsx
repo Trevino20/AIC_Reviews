@@ -36,7 +36,10 @@ function ProtectedRoute({
   }
   if (!allowedRoles.includes(user.role)) {
     if (user.role === 'SUPER_ADMIN') return <Navigate to="/admin" replace />;
-    if (user.role === 'BUSINESS_ADMIN' || user.role === 'BUSINESS_STAFF') {
+    if (user.role === 'B2B_OWNER' || user.role === 'B2B_STAFF') {
+      return <Navigate to="/business" replace />;
+    }
+    if (user.role === 'B2C_OWNER' || user.role === 'B2C_STAFF') {
       return <Navigate to="/business" replace />;
     }
     return <Navigate to="/" replace />;
@@ -94,11 +97,11 @@ export function App() {
             }
           />
 
-          {/* Business Management Portal */}
+          {/* Business Management Portal (B2C + B2B access during Phase 1) */}
           <Route
             path="/business"
             element={
-              <ProtectedRoute allowedRoles={['BUSINESS_ADMIN', 'BUSINESS_STAFF']}>
+              <ProtectedRoute allowedRoles={['B2C_OWNER', 'B2C_STAFF', 'B2B_OWNER', 'B2B_STAFF']}>
                 <BusinessDashboard />
               </ProtectedRoute>
             }
@@ -106,7 +109,7 @@ export function App() {
           <Route
             path="/business/profile"
             element={
-              <ProtectedRoute allowedRoles={['BUSINESS_ADMIN', 'BUSINESS_STAFF']}>
+              <ProtectedRoute allowedRoles={['B2C_OWNER', 'B2C_STAFF', 'B2B_OWNER', 'B2B_STAFF']}>
                 <BusinessProfile />
               </ProtectedRoute>
             }
@@ -114,7 +117,7 @@ export function App() {
           <Route
             path="/business/ai-prompt"
             element={
-              <ProtectedRoute allowedRoles={['BUSINESS_ADMIN', 'BUSINESS_STAFF']}>
+              <ProtectedRoute allowedRoles={['B2C_OWNER', 'B2C_STAFF', 'B2B_OWNER', 'B2B_STAFF']}>
                 <BusinessAIPrompt />
               </ProtectedRoute>
             }
@@ -122,7 +125,7 @@ export function App() {
           <Route
             path="/business/qr-nfc"
             element={
-              <ProtectedRoute allowedRoles={['BUSINESS_ADMIN', 'BUSINESS_STAFF']}>
+              <ProtectedRoute allowedRoles={['B2C_OWNER', 'B2C_STAFF', 'B2B_OWNER', 'B2B_STAFF']}>
                 <BusinessQrNfc />
               </ProtectedRoute>
             }
@@ -130,7 +133,7 @@ export function App() {
           <Route
             path="/business/history"
             element={
-              <ProtectedRoute allowedRoles={['BUSINESS_ADMIN', 'BUSINESS_STAFF']}>
+              <ProtectedRoute allowedRoles={['B2C_OWNER', 'B2C_STAFF', 'B2B_OWNER', 'B2B_STAFF']}>
                 <BusinessHistory />
               </ProtectedRoute>
             }
